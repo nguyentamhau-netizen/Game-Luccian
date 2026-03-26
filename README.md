@@ -1,6 +1,6 @@
 # Lucian Dodge Trainer
 
-A lightweight browser game for practicing League-style skillshot dodging with Lucian.
+A browser game for practicing League-style skillshot dodging with Lucian.
 
 ## Controls
 
@@ -9,31 +9,36 @@ A lightweight browser game for practicing League-style skillshot dodging with Lu
 - Space: 2s stasis
 - Enter: retry after death
 
-## Profiles and ranking
+## Shared profiles and leaderboard
 
-The current version stores player profiles, personal bests, and run history in browser `localStorage`.
-This means each browser/device keeps its own saved data.
+This project now supports two modes:
+
+- Online mode: shared profiles, best times, and run history through the built-in API
+- Offline mode: browser-only fallback using `localStorage`
+
+When deployed on Render with the configured database, players on different machines can use the same shared leaderboard.
 
 ## Deploy on Render
 
-This repository is ready for Render Static Site deployment.
+This repository is prepared for Render Blueprint deployment.
 
-### Option 1: Blueprint
+### Recommended
 
 1. Create a new Blueprint on Render.
 2. Connect this GitHub repository.
-3. Render will read `render.yaml` automatically.
+3. Render will read `render.yaml`.
+4. It will create:
+   - one Node web service
+   - one Render Postgres database
 
-### Option 2: Manual Static Site
+### Local structure
 
-Use these settings:
+- `server.js`: Express server and shared leaderboard API
+- `game.js`: Frontend game logic with online/offline save support
+- `render.yaml`: Render Blueprint config
 
-- Service type: Static Site
-- Branch: `main`
-- Build Command: leave empty
-- Publish Directory: `.`
+## Important note about Render Free
 
-## Notes
+Render free web services do not keep local files permanently, so the shared leaderboard uses Postgres instead of SQLite.
 
-- The game is fully static and does not require a backend.
-- Shared online accounts and a global multiplayer leaderboard would require a backend/database.
+Free Render Postgres is suitable for testing, but it is not ideal for long-term production use. Check Render's current limits and expiration rules before relying on it permanently.

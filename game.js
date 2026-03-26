@@ -52,6 +52,7 @@ const state = {
   runSaved: false,
   profiles: [],
   activeProfileId: null,
+  onlineEnabled: false,
 };
 
 const player = {
@@ -105,7 +106,29 @@ function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function loadProfiles() {
+async function apiRequest(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+
+  if (!response.ok) {
+    throw new Error(`API ${response.status}`);
+  }
+
+  return response.json();
+}
+
+function saveProfiles() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.profiles));
+  if (state.activeProfileId) {
+    localStorage.setItem(ACTIVE_PROFILE_KEY, state.activeProfileId);
+  } else {
+    localStorage.removeItem(ACTIVE_PROFILE_KEY);
+  }
+}
+
+function loadLocalProfiles() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     state.profiles = raw ? JSON.parse(raw) : [];
@@ -119,54 +142,97 @@ function loadProfiles() {
   }
 }
 
-function saveProfiles() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.profiles));
-  if (state.activeProfileId) {
-    localStorage.setItem(ACTIVE_PROFILE_KEY, state.activeProfileId);
-  } else {
-    localStorage.removeItem(ACTIVE_PROFILE_KEY);
-  }
-}
-
 function getActiveProfile() {
   return state.profiles.find((profile) => profile.id === state.activeProfileId) || null;
 }
 
 function sanitizeProfileName(name) {
-  return name.replace(/\s+/g, " ").trim().slice(0, 18);
+  return String(name).replace(/\s+/g, " ").trim().slice(0, 18);
 }
 
-function createOrSwitchProfile() {
+async function detectOnlineMode() {
+  try {
+    const health = await apiRequest("/api/health");
+    state.onlineEnabled = Boolean(health.ok && health.mode === "postgres");
+  } catch {
+    state.onlineEnabled = false;
+  }
+}
+
+async function syncProfilesFromApi() {
+  if (!state.onlineEnabled) return;
+  const data = await apiRequest("/api/profiles");
+  state.profiles = data.profiles.map((profile) => ({
+    id: profile.id,
+    name: profile.name,
+    createdAt: profile.createdAt,
+    lastPlayedAt: profile.lastPlayedAt,
+    bestTime: Number(profile.bestTime || 0),
+    runs: [],
+    runCount: Number(profile.runCount || 0),
+  }));
+  if (state.activeProfileId && !getActiveProfile()) {
+    state.activeProfileId = null;
+  }
+}
+
+async function loadProfiles() {
+  loadLocalProfiles();
+  await detectOnlineMode();
+
+  if (state.onlineEnabled) {
+    await syncProfilesFromApi();
+    ui.profileStatus.textContent = "Online leaderboard connected. Profiles are shared across players.";
+  } else {
+    ui.profileStatus.textContent = "Offline browser mode. Deploy on Render to share profiles and rankings online.";
+  }
+  saveProfiles();
+}
+
+async function createOrSwitchProfile() {
   const name = sanitizeProfileName(ui.profileNameInput.value);
   if (!name) {
     ui.profileStatus.textContent = "Enter a player name first.";
     return;
   }
 
-  const existing = state.profiles.find((profile) => profile.name.toLowerCase() === name.toLowerCase());
-  if (existing) {
-    state.activeProfileId = existing.id;
-    ui.profileStatus.textContent = `Switched to existing profile: ${existing.name}.`;
+  if (state.onlineEnabled) {
+    const data = await apiRequest("/api/profiles", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    state.activeProfileId = data.profile.id;
+    await syncProfilesFromApi();
+    saveProfiles();
+    ui.profileStatus.textContent = data.created
+      ? `Created online profile: ${data.profile.name}.`
+      : `Loaded online profile: ${data.profile.name}.`;
   } else {
-    const profile = {
-      id: uid(),
-      name,
-      createdAt: new Date().toISOString(),
-      bestTime: 0,
-      runs: [],
-      lastPlayedAt: null,
-    };
-    state.profiles.push(profile);
-    state.activeProfileId = profile.id;
-    ui.profileStatus.textContent = `Created profile: ${profile.name}.`;
+    const existing = state.profiles.find((profile) => profile.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      state.activeProfileId = existing.id;
+      ui.profileStatus.textContent = `Switched to local profile: ${existing.name}.`;
+    } else {
+      const profile = {
+        id: uid(),
+        name,
+        createdAt: new Date().toISOString(),
+        bestTime: 0,
+        runs: [],
+        lastPlayedAt: null,
+      };
+      state.profiles.push(profile);
+      state.activeProfileId = profile.id;
+      ui.profileStatus.textContent = `Created local profile: ${profile.name}.`;
+    }
+    saveProfiles();
   }
 
   ui.profileNameInput.value = "";
-  saveProfiles();
-  renderProfilesUi();
+  await renderProfilesUi();
 }
 
-function loadSelectedProfile() {
+async function loadSelectedProfile() {
   const id = ui.profileSelect.value;
   if (!id) {
     ui.profileStatus.textContent = "Choose a saved profile from the list.";
@@ -176,17 +242,13 @@ function loadSelectedProfile() {
   state.activeProfileId = id;
   saveProfiles();
   const profile = getActiveProfile();
-  ui.profileStatus.textContent = profile
-    ? `Loaded profile: ${profile.name}.`
-    : "Profile could not be loaded.";
-  renderProfilesUi();
+  ui.profileStatus.textContent = profile ? `Loaded profile: ${profile.name}.` : "Profile could not be loaded.";
+  await renderProfilesUi();
 }
 
-function recordRun(seconds, reason) {
+async function recordRun(seconds, reason) {
   const profile = getActiveProfile();
-  if (!profile || state.runSaved) {
-    return;
-  }
+  if (!profile || state.runSaved) return;
 
   const run = {
     id: uid(),
@@ -195,43 +257,64 @@ function recordRun(seconds, reason) {
     reason,
   };
 
-  profile.runs.unshift(run);
-  profile.runs = profile.runs.slice(0, 20);
-  profile.bestTime = Math.max(profile.bestTime || 0, run.time);
-  profile.lastPlayedAt = run.playedAt;
+  if (state.onlineEnabled) {
+    await apiRequest("/api/runs", {
+      method: "POST",
+      body: JSON.stringify({
+        profileId: profile.id,
+        time: run.time,
+        reason: run.reason,
+      }),
+    });
+    await syncProfilesFromApi();
+  } else {
+    profile.runs.unshift(run);
+    profile.runs = profile.runs.slice(0, 20);
+    profile.bestTime = Math.max(profile.bestTime || 0, run.time);
+    profile.lastPlayedAt = run.playedAt;
+    saveProfiles();
+  }
+
   state.runSaved = true;
-  saveProfiles();
-  renderProfilesUi();
+  await renderProfilesUi();
 }
 
-function renderLeaderboard() {
+async function renderLeaderboard() {
   ui.leaderboardList.innerHTML = "";
-  const ranked = [...state.profiles]
-    .sort((a, b) => (b.bestTime || 0) - (a.bestTime || 0))
-    .slice(0, 8);
+  let ranked = [];
+
+  if (state.onlineEnabled) {
+    const data = await apiRequest("/api/leaderboard");
+    ranked = data.leaderboard;
+  } else {
+    ranked = [...state.profiles]
+      .sort((a, b) => (b.bestTime || 0) - (a.bestTime || 0))
+      .slice(0, 8);
+  }
 
   if (!ranked.length) {
     const item = document.createElement("li");
     item.className = "empty";
-    item.textContent = "No saved players yet.";
+    item.textContent = state.onlineEnabled ? "No shared scores yet." : "No saved players yet.";
     ui.leaderboardList.appendChild(item);
     return;
   }
 
   ranked.forEach((profile, index) => {
+    const runCount = profile.runCount ?? (profile.runs || []).length;
     const item = document.createElement("li");
     item.innerHTML = `
       <span class="board-name">#${index + 1} ${profile.name}</span>
       <span class="board-meta">
         <strong>${formatSeconds(profile.bestTime || 0)}</strong><br>
-        ${(profile.runs || []).length} runs
+        ${runCount} runs
       </span>
     `;
     ui.leaderboardList.appendChild(item);
   });
 }
 
-function renderHistory() {
+async function renderHistory() {
   ui.historyList.innerHTML = "";
   const profile = getActiveProfile();
 
@@ -243,7 +326,15 @@ function renderHistory() {
     return;
   }
 
-  if (!profile.runs.length) {
+  let runs = [];
+  if (state.onlineEnabled) {
+    const data = await apiRequest(`/api/profiles/${profile.id}/history`);
+    runs = data.runs;
+  } else {
+    runs = profile.runs.slice(0, 8);
+  }
+
+  if (!runs.length) {
     const item = document.createElement("li");
     item.className = "empty";
     item.textContent = "No runs saved for this player yet.";
@@ -251,7 +342,7 @@ function renderHistory() {
     return;
   }
 
-  profile.runs.slice(0, 8).forEach((run) => {
+  runs.forEach((run) => {
     const item = document.createElement("li");
     item.innerHTML = `
       <span class="board-name">${formatSeconds(run.time)}</span>
@@ -261,7 +352,7 @@ function renderHistory() {
   });
 }
 
-function renderProfilesUi() {
+async function renderProfilesUi() {
   const profile = getActiveProfile();
 
   ui.profileSelect.innerHTML = "";
@@ -290,11 +381,13 @@ function renderProfilesUi() {
   ui.currentProfile.textContent = profile ? profile.name : "No profile selected";
   ui.currentBest.textContent = profile && profile.bestTime ? formatSeconds(profile.bestTime) : "-";
   if (!profile && !state.profiles.length) {
-    ui.profileStatus.textContent = "Create or select a profile to save ranked runs over time.";
+    ui.profileStatus.textContent = state.onlineEnabled
+      ? "Create or select a shared profile to save online ranked runs."
+      : "Create or select a profile to save ranked runs over time.";
   }
 
-  renderLeaderboard();
-  renderHistory();
+  await renderLeaderboard();
+  await renderHistory();
 }
 
 function resetGame() {
@@ -330,7 +423,9 @@ function setDeath(skill) {
   const skillLabel = skill ? `${skill.champion} - ${skill.skill}` : "a skillshot";
   ui.deathReason.textContent = `Lucian was taken down by ${skillLabel}. Press Enter or click Retry.`;
   ui.overlay.classList.remove("hidden");
-  recordRun(state.time, skillLabel);
+  recordRun(state.time, skillLabel).catch(() => {
+    ui.profileStatus.textContent = "Run saved locally, but online sync failed.";
+  });
 }
 
 function getIntensityMultiplier() {
@@ -1073,15 +1168,35 @@ canvas.addEventListener("mousedown", (event) => {
 });
 
 ui.retryButton.addEventListener("click", resetGame);
-ui.createProfileButton.addEventListener("click", createOrSwitchProfile);
-ui.loadProfileButton.addEventListener("click", loadSelectedProfile);
+ui.createProfileButton.addEventListener("click", () => {
+  createOrSwitchProfile().catch(() => {
+    ui.profileStatus.textContent = "Could not create or load that profile right now.";
+  });
+});
+ui.loadProfileButton.addEventListener("click", () => {
+  loadSelectedProfile().catch(() => {
+    ui.profileStatus.textContent = "Could not load that profile right now.";
+  });
+});
 ui.profileNameInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
-    createOrSwitchProfile();
+    createOrSwitchProfile().catch(() => {
+      ui.profileStatus.textContent = "Could not create or load that profile right now.";
+    });
   }
 });
 
-loadProfiles();
-renderProfilesUi();
-resetGame();
-requestAnimationFrame(loop);
+async function bootstrap() {
+  await loadProfiles();
+  await renderProfilesUi();
+  resetGame();
+  requestAnimationFrame(loop);
+}
+
+bootstrap().catch(() => {
+  loadLocalProfiles();
+  renderProfilesUi().finally(() => {
+    resetGame();
+    requestAnimationFrame(loop);
+  });
+});

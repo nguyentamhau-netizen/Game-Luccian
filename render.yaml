@@ -1,9 +1,18 @@
 services:
   - type: web
     name: lucian-dodge-trainer
-    runtime: static
+    runtime: node
     plan: free
     branch: main
-    buildCommand: ""
-    staticPublishPath: ./
+    buildCommand: npm install
+    startCommand: npm start
     autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lucian-dodge-db
+          property: connectionString
+
+databases:
+  - name: lucian-dodge-db
+    plan: free
