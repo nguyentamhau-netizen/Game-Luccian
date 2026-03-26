@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lucian Dodge Drill</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="hud-card intro-card">
+      <p class="eyebrow">League Skillshot Drill</p>
+      <p class="eyebrow">Ranked Practice Build</p>
+      <h1>Lucian E Dodge Trainer</h1>
+      <p class="intro-copy">
+        Train your reactions against aimed skillshots with Lucian. Projectiles lock onto your current position,
+        the number of shots ramps up over time, and your scores are saved per player profile for leaderboard tracking.
+      </p>
+      <div class="controls">
+        <span><kbd>Right Click</kbd> move</span>
+        <span><kbd>E</kbd> dash toward cursor</span>
+        <span><kbd>Space</kbd> 2s Stasis</span>
+        <span><kbd>Enter</kbd> retry after death</span>
+      </div>
+
+      <section class="account-panel">
+        <article class="hud-card account-card">
+          <p class="eyebrow">Player Profile</p>
+          <div class="account-row">
+            <div>
+              <span class="label">Current Player</span>
+              <strong id="currentProfile">No profile selected</strong>
+            </div>
+            <div>
+              <span class="label">Personal Best</span>
+              <strong id="currentBest">-</strong>
+            </div>
+          </div>
+          <div class="profile-controls">
+            <input id="profileNameInput" type="text" maxlength="18" placeholder="Enter player name">
+            <button id="createProfileButton" type="button">Create / Switch</button>
+          </div>
+          <p class="helper-text" id="profileStatus">
+            Create or select a profile to save ranked runs over time.
+          </p>
+          <div class="profile-controls compact">
+            <label class="select-wrap">
+              <span class="label">Existing Profiles</span>
+              <select id="profileSelect">
+                <option value="">No saved profiles</option>
+              </select>
+            </label>
+            <button id="loadProfileButton" type="button">Load</button>
+          </div>
+        </article>
+
+        <article class="hud-card board-card">
+          <p class="eyebrow">Leaderboard</p>
+          <ol id="leaderboardList" class="board-list"></ol>
+        </article>
+
+        <article class="hud-card board-card">
+          <p class="eyebrow">Run History</p>
+          <ul id="historyList" class="board-list history-list"></ul>
+        </article>
+      </section>
+    </section>
+
+    <section class="game-panel">
+      <canvas id="game" width="1280" height="720" aria-label="Lucian dodge arena"></canvas>
+
+      <div class="hud-row">
+        <article class="hud-card stat-card">
+          <span class="label">Survival Time</span>
+          <strong id="timeSurvived">0.0s</strong>
+        </article>
+        <article class="hud-card stat-card">
+          <span class="label">Wave Intensity</span>
+          <strong id="intensity">1x</strong>
+        </article>
+        <article class="hud-card stat-card">
+          <span class="label">Dash E</span>
+          <strong id="dashStatus">Ready</strong>
+        </article>
+        <article class="hud-card stat-card">
+          <span class="label">Stasis</span>
+          <strong id="stasisStatus">Ready</strong>
+        </article>
+        <article class="hud-card stat-card incoming-card">
+          <span class="label">Latest Volley</span>
+          <strong id="incomingSkill">Waiting...</strong>
+        </article>
+      </div>
+
+      <div id="overlay" class="overlay hidden" role="dialog" aria-live="polite">
+        <div class="overlay-card">
+          <p class="eyebrow">Lucian Down</p>
+          <h2>Hit by a skillshot</h2>
+          <p id="deathReason">A projectile connected with Lucian.</p>
+          <button id="retryButton" type="button">Retry</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
