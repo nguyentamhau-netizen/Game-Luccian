@@ -59,9 +59,11 @@ const player = {
   x: arena.width / 2,
   y: arena.height / 2,
   radius: 14,
-  moveSpeed: 280,
+  moveSpeed: 300,
   facing: 0,
   runCycle: 0,
+  velocityX: 0,
+  velocityY: 0,
   dash: {
     active: false,
     timeLeft: 0,
@@ -461,7 +463,7 @@ function spawnProjectile(skill) {
     prevY: origin.y,
     vx: (dx / length) * skill.speed,
     vy: (dy / length) * skill.speed,
-    radius: skill.radius * 0.82,
+      radius: skill.radius * 0.72,
     life: 4.2,
     skill,
   });
@@ -512,13 +514,15 @@ function updatePlayer(delta) {
     const targetDy = state.moveTarget.y - player.y;
     const targetDistance = Math.hypot(targetDx, targetDy);
 
-    if (targetDistance <= 8) {
+    if (targetDistance <= 10) {
       state.moveTarget = null;
     } else {
       moveX = targetDx / targetDistance;
       moveY = targetDy / targetDistance;
-      player.facing = Math.atan2(moveY, moveX);
-      player.runCycle += delta * 10;
+      const turnTarget = Math.atan2(moveY, moveX);
+      const deltaAngle = Math.atan2(Math.sin(turnTarget - player.facing), Math.cos(turnTarget - player.facing));
+      player.facing += deltaAngle * Math.min(1, delta * 12);
+      player.runCycle += delta * 8.5;
     }
   }
 
@@ -530,6 +534,8 @@ function updatePlayer(delta) {
     player.dash.timeLeft -= delta;
     player.x += player.dash.dirX * player.dash.speed * delta;
     player.y += player.dash.dirY * player.dash.speed * delta;
+    player.velocityX = player.dash.dirX * player.dash.speed * 0.14;
+    player.velocityY = player.dash.dirY * player.dash.speed * 0.14;
 
     state.particles.push({
       x: player.x - player.dash.dirX * 18,
@@ -545,17 +551,32 @@ function updatePlayer(delta) {
       player.dash.active = false;
     }
   } else {
-    player.x += moveX * player.moveSpeed * delta;
-    player.y += moveY * player.moveSpeed * delta;
+    const desiredVelocityX = moveX * player.moveSpeed;
+    const desiredVelocityY = moveY * player.moveSpeed;
+    const blend = Math.min(1, delta * 12);
+    player.velocityX += (desiredVelocityX - player.velocityX) * blend;
+    player.velocityY += (desiredVelocityY - player.velocityY) * blend;
+
+    if (!state.moveTarget) {
+      player.velocityX *= Math.max(0, 1 - delta * 10);
+      player.velocityY *= Math.max(0, 1 - delta * 10);
+    }
+
+    player.x += player.velocityX * delta;
+    player.y += player.velocityY * delta;
   }
 
   player.x = clamp(player.x, arena.padding, arena.width - arena.padding);
   player.y = clamp(player.y, arena.padding, arena.height - arena.padding);
 
-  const mouseDx = state.mouse.x - player.x;
-  const mouseDy = state.mouse.y - player.y;
-  if (Math.hypot(mouseDx, mouseDy) > 8) {
-    player.facing = Math.atan2(mouseDy, mouseDx);
+  if (!state.moveTarget && !player.dash.active) {
+    const mouseDx = state.mouse.x - player.x;
+    const mouseDy = state.mouse.y - player.y;
+    if (Math.hypot(mouseDx, mouseDy) > 8) {
+      const aimTarget = Math.atan2(mouseDy, mouseDx);
+      const deltaAngle = Math.atan2(Math.sin(aimTarget - player.facing), Math.cos(aimTarget - player.facing));
+      player.facing += deltaAngle * Math.min(1, delta * 10);
+    }
   }
 }
 
@@ -663,41 +684,16 @@ function updateUi() {
 
 function drawArena() {
   ctx.clearRect(0, 0, arena.width, arena.height);
-
-  const gradient = ctx.createRadialGradient(
-    arena.width / 2,
-    arena.height / 2,
-    80,
-    arena.width / 2,
-    arena.height / 2,
-    arena.width / 1.2
-  );
-  gradient.addColorStop(0, "rgba(45, 103, 145, 0.18)");
-  gradient.addColorStop(1, "rgba(6, 17, 28, 0.98)");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, arena.width, arena.height);
-
   ctx.save();
-  ctx.strokeStyle = "rgba(135, 198, 235, 0.12)";
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= arena.width; x += 64) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, arena.height);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= arena.height; y += 64) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(arena.width, y);
-    ctx.stroke();
-  }
+  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.beginPath();
+  ctx.arc(arena.width * 0.18, arena.height * 0.18, 120, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
   ctx.save();
-  ctx.strokeStyle = "rgba(124, 226, 255, 0.18)";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(arena.padding / 2, arena.padding / 2, arena.width - arena.padding, arena.height - arena.padding);
+  ctx.fillStyle = "rgba(11, 18, 28, 0.18)";
+  ctx.fillRect(0, 0, arena.width, arena.height);
   ctx.restore();
 }
 
@@ -885,9 +881,19 @@ function drawPlayer() {
   ctx.rotate(player.facing);
 
   ctx.save();
-  ctx.fillStyle = "rgba(3, 10, 18, 0.42)";
+  ctx.strokeStyle = "rgba(82, 201, 255, 0.95)";
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.ellipse(0, 28, 28, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 24, 26, 11, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(201, 242, 255, 0.3)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 24, 34, 15, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(3, 10, 18, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(0, 24, 24, 10, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -914,6 +920,22 @@ function drawPlayer() {
     ctx.fill();
     ctx.restore();
   }
+
+  ctx.fillStyle = "#121a26";
+  ctx.beginPath();
+  ctx.moveTo(-18, -6);
+  ctx.lineTo(-8, 18);
+  ctx.lineTo(-22, 28);
+  ctx.lineTo(-26, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(18, -6);
+  ctx.lineTo(8, 18);
+  ctx.lineTo(22, 28);
+  ctx.lineTo(26, -2);
+  ctx.closePath();
+  ctx.fill();
 
   ctx.strokeStyle = "#1b2735";
   ctx.lineWidth = 7;
@@ -954,12 +976,12 @@ function drawPlayer() {
 
   ctx.fillStyle = "#f1eee7";
   ctx.beginPath();
-  ctx.roundRect(-13, -18, 26, 34, 9);
+  ctx.roundRect(-12, -19, 24, 35, 8);
   ctx.fill();
 
-  ctx.fillStyle = "#b7cae1";
-  ctx.fillRect(-4, -15, 8, 28);
-  ctx.fillStyle = "#30465f";
+  ctx.fillStyle = "#1f2f45";
+  ctx.fillRect(-5, -15, 10, 28);
+  ctx.fillStyle = "#344a66";
   ctx.beginPath();
   ctx.moveTo(-13, -12);
   ctx.lineTo(-2, 4);
@@ -970,8 +992,8 @@ function drawPlayer() {
 
   ctx.fillStyle = "#d8e6fa";
   ctx.beginPath();
-  ctx.arc(-11, -14, 5.2, 0, Math.PI * 2);
-  ctx.arc(11, -14, 5.2, 0, Math.PI * 2);
+  ctx.arc(-10, -14, 5.8, 0, Math.PI * 2);
+  ctx.arc(10, -14, 5.8, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = "#1b2735";
@@ -987,35 +1009,48 @@ function drawPlayer() {
   ctx.lineTo(22, 7 - stride * 0.08);
   ctx.stroke();
 
-  ctx.fillStyle = "#dfeaf7";
-  ctx.fillRect(10, -10, 19, 7);
-  ctx.fillRect(10, 1, 17, 6);
-  ctx.fillStyle = "#8ce7ff";
-  ctx.fillRect(23, -8, 6, 3);
-  ctx.fillStyle = "#cfd7e0";
-  ctx.fillRect(-30, -10, 18, 7);
-  ctx.fillRect(-27, 1, 15, 6);
-  ctx.fillStyle = "#ffd166";
-  ctx.fillRect(-26, -8, 4, 3);
-
-  ctx.fillStyle = "#d1b18f";
+  ctx.fillStyle = "#e8edf5";
   ctx.beginPath();
-  ctx.arc(0, -29, 11.2, 0, Math.PI * 2);
+  ctx.roundRect(11, -11, 20, 8, 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(11, 0, 18, 7, 2);
+  ctx.fill();
+  ctx.fillStyle = "#79d8ff";
+  ctx.fillRect(25, -8, 7, 3);
+  ctx.fillStyle = "#d9e1eb";
+  ctx.beginPath();
+  ctx.roundRect(-31, -11, 19, 8, 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(-28, 0, 16, 7, 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffd166";
+  ctx.fillRect(-27, -8, 5, 3);
+
+  ctx.fillStyle = "#b98356";
+  ctx.beginPath();
+  ctx.arc(0, -29, 11.4, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = "#121925";
+  ctx.fillStyle = "#f5f2ed";
   ctx.beginPath();
-  ctx.moveTo(-12, -36);
-  ctx.quadraticCurveTo(0, -48, 12, -36);
-  ctx.lineTo(10, -24);
-  ctx.quadraticCurveTo(0, -31, -10, -24);
+  ctx.arc(0, -33, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#171d28";
+  ctx.beginPath();
+  ctx.moveTo(-11, -39);
+  ctx.quadraticCurveTo(0, -49, 11, -39);
+  ctx.lineTo(9, -23);
+  ctx.quadraticCurveTo(0, -28, -9, -23);
   ctx.closePath();
   ctx.fill();
 
   ctx.fillStyle = "#e4edf8";
   ctx.beginPath();
-  ctx.arc(-4, -30, 1.4, 0, Math.PI * 2);
-  ctx.arc(4, -30, 1.4, 0, Math.PI * 2);
+  ctx.arc(-4, -31, 1.3, 0, Math.PI * 2);
+  ctx.arc(4, -31, 1.3, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = "#2b3b4f";
@@ -1084,6 +1119,26 @@ function drawPlayer() {
 }
 
 function drawCrosshair() {
+  if (state.moveTarget && state.alive) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(121, 223, 255, 0.95)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(state.moveTarget.x, state.moveTarget.y, 14, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(state.moveTarget.x - 20, state.moveTarget.y);
+    ctx.lineTo(state.moveTarget.x - 8, state.moveTarget.y);
+    ctx.moveTo(state.moveTarget.x + 8, state.moveTarget.y);
+    ctx.lineTo(state.moveTarget.x + 20, state.moveTarget.y);
+    ctx.moveTo(state.moveTarget.x, state.moveTarget.y - 20);
+    ctx.lineTo(state.moveTarget.x, state.moveTarget.y - 8);
+    ctx.moveTo(state.moveTarget.x, state.moveTarget.y + 8);
+    ctx.lineTo(state.moveTarget.x, state.moveTarget.y + 20);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
   ctx.lineWidth = 1.5;
